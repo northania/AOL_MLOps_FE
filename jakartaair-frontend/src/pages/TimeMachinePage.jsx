@@ -19,29 +19,17 @@ import { Input } from "@/components/ui/input"
 import { useHealth } from "@/hooks/useHealth"
 import {
   addDaysToIsoDate,
-  compareIsoDates,
   formatConcentration,
   formatInputDisplayDate,
   formatLongIndonesianDate,
   formatShortIndonesianDate,
+  getYesterdayJakartaIsoDate,
   parseFlexibleDateInput,
 } from "@/lib/formatters"
 import { getContrastTextColor, ISPU_LEGEND } from "@/lib/ispu"
+import { isDateWithinPredictRange } from "@/lib/timeMachine"
 import { getPredict } from "@/services/api"
 import { cn } from "@/lib/utils"
-
-function getDefaultInputIso(minPredictDate, dataUntil) {
-  if (!dataUntil) return "2026-01-10"
-  const preferred = "2026-01-10"
-  if (
-    minPredictDate &&
-    compareIsoDates(preferred, minPredictDate) >= 0 &&
-    compareIsoDates(preferred, dataUntil) <= 0
-  ) {
-    return preferred
-  }
-  return addDaysToIsoDate(dataUntil, -1) || dataUntil
-}
 
 function getCategoryColor(category, explicitColor) {
   if (explicitColor) return explicitColor
@@ -95,8 +83,12 @@ function CategoryMatchNote({ match }) {
 export function TimeMachinePage() {
   const { data: health, minPredictDate, loading: healthLoading } = useHealth()
 
-  const [customInputText, setCustomInputText] = useState("")
-  const [hasUserEdited, setHasUserEdited] = useState(false)
+  // Default tanggal acuan diisi kemarin berdasarkan Asia/Jakarta (target = hari ini WIB)
+  // dan tidak ditimpa ulang saat /health selesai atau di-refetch.
+  const [inputText, setInputText] = useState(() => {
+    const yesterdayIso = getYesterdayJakartaIsoDate()
+    return yesterdayIso ? formatInputDisplayDate(yesterdayIso) : ""
+  })
   const [presetsOpen, setPresetsOpen] = useState(false)
 
   const [loading, setLoading] = useState(false)
@@ -108,11 +100,6 @@ export function TimeMachinePage() {
   const requestIdRef = useRef(0)
   const abortControllerRef = useRef(null)
 
-  const defaultInputIso = getDefaultInputIso(minPredictDate, health?.data_until)
-  const inputText = hasUserEdited
-    ? customInputText
-    : formatInputDisplayDate(defaultInputIso)
-
   useEffect(() => {
     return () => {
       abortControllerRef.current?.abort()
@@ -121,6 +108,10 @@ export function TimeMachinePage() {
 
   const parsedInputIso = parseFlexibleDateInput(inputText)
   const isErrorShowing = Boolean(error && !loading)
+  const isInputWithinRange =
+    parsedInputIso && minPredictDate && health?.data_until
+      ? isDateWithinPredictRange(parsedInputIso, minPredictDate, health.data_until)
+      : null
 
   const runPredict = async (isoDate) => {
     requestIdRef.current += 1
@@ -205,16 +196,14 @@ export function TimeMachinePage() {
   }
 
   const handleInputChange = (event) => {
-    setHasUserEdited(true)
-    setCustomInputText(event.target.value)
+    setInputText(event.target.value)
     if (error) {
       setError(null)
     }
   }
 
   const handleApplyExternalDate = (isoDate) => {
-    setHasUserEdited(true)
-    setCustomInputText(formatInputDisplayDate(isoDate))
+    setInputText(formatInputDisplayDate(isoDate))
     if (error) {
       setError(null)
     }
@@ -227,8 +216,8 @@ export function TimeMachinePage() {
   const availableRangeText =
     minPredictDate && health?.data_until
       ? `${formatShortIndonesianDate(minPredictDate)}–${formatShortIndonesianDate(
-          health.data_until
-        )}`
+        health.data_until
+      )}`
       : "Memuat rentang data..."
 
   const hasResult = Boolean(lastResult)
@@ -250,7 +239,7 @@ export function TimeMachinePage() {
       <PageHeader
         title="Time Machine"
         description="Bandingkan prakiraan pada tanggal lampau dengan hasil pengamatan."
-        statusSubtitle="Data bukan real-time"
+        statusSubtitle="Sumber model atmosfer CAMS"
       />
 
       {/* Panel pemilih tanggal & penjelasan rentang */}
@@ -322,7 +311,6 @@ export function TimeMachinePage() {
                   type="button"
                   variant="outline"
                   onClick={() => setPresetsOpen(true)}
-                  disabled={!health}
                   className="min-h-11 rounded-xl border-border bg-card px-4 text-sm font-semibold text-foreground hover:bg-muted"
                 >
                   Pilihan cepat
@@ -343,6 +331,10 @@ export function TimeMachinePage() {
                   )}...`
                 ) : isErrorShowing ? (
                   "Tanggal tidak dapat diproses. Ubah tanggal lalu tekan Prediksi."
+                ) : isInputWithinRange === false && health?.data_until ? (
+                  `Tanggal acuan ${formatShortIndonesianDate(
+                    parsedInputIso
+                  )} belum tersedia dalam rentang data (${availableRangeText}). Pilih tanggal dalam rentang tersebut sebelum menekan Prediksi.`
                 ) : hasResult ? (
                   `Perkiraan data ${formatLongIndonesianDate(
                     lastResult.date
@@ -393,8 +385,8 @@ export function TimeMachinePage() {
                   </p>
                   <p className="text-xs leading-relaxed text-muted-foreground">
                     {hasResult && !hasActualValue
-                      ? "Prediksi berlaku untuk hari setelah tanggal acuan. Nilai aktual belum tersedia karena tanggal hasil melewati batas data."
-                      : "Pilih tanggal acuan untuk memprediksi PM2.5 esok harinya. Model memakai data hingga tanggal itu. Nilai aktual hanya dipakai sebagai pembanding."}
+                      ? "Prediksi berlaku untuk 1 hari setelah tanggal acuan. Nilai aktual belum tersedia karena tanggal target melewati batas data."
+                      : "Model memprediksi kondisi satu hari setelah tanggal acuan (H+1) menggunakan data yang tersedia hingga tanggal acuan. Nilai aktual ditampilkan hanya sebagai pembanding hasil prediksi."}
                   </p>
                 </div>
               )}
@@ -438,8 +430,8 @@ export function TimeMachinePage() {
                 {loading && submittedTargetDate
                   ? `Prediksi: ${formatShortIndonesianDate(submittedTargetDate)}`
                   : hasResult
-                  ? `Prediksi: ${formatShortIndonesianDate(lastResult.target_date)}`
-                  : "Prediksi PM2.5"}
+                    ? `Prediksi: ${formatShortIndonesianDate(lastResult.target_date)}`
+                    : "Prediksi PM2.5"}
               </p>
 
               <div className="mt-3 flex items-baseline gap-2">
@@ -497,8 +489,8 @@ export function TimeMachinePage() {
                 {loading && submittedTargetDate
                   ? `Aktual: ${formatShortIndonesianDate(submittedTargetDate)}`
                   : hasResult
-                  ? `Aktual: ${formatShortIndonesianDate(lastResult.target_date)}`
-                  : "Aktual PM2.5"}
+                    ? `Aktual: ${formatShortIndonesianDate(lastResult.target_date)}`
+                    : "Aktual PM2.5"}
               </p>
 
               <div className="mt-3 flex items-baseline gap-2">
@@ -615,28 +607,25 @@ export function TimeMachinePage() {
         </Card>
       </section>
 
-      {/* Grafik Riwayat + Target H+1 (atau state kosong jika belum pernah ada hasil) */}
+      {/* Grafik hanya tampil jika hasil masih sesuai */}
       {hasResult ? (
-        <Pm25TrendChart
-          history={lastResult.history}
-          targetDate={lastResult.target_date}
-          forecastPm25={lastResult.pm25}
-          forecastCategory={lastResult.category}
-          actualTargetPm25={lastResult.actual}
-          actualTargetCategory={lastResult.actual_category}
-          title="Riwayat PM2.5 dan prakiraan H+1"
-          actualSeriesLabel="Riwayat aktual"
-          forecastSeriesLabel="Prediksi H+1"
-          staleNotice={
-            isStaleResult
-              ? "Hasil sebelumnya · belum diperbarui"
-              : loading
-              ? "Memperbarui grafik..."
-              : null
-          }
-          footerText={chartFooterText}
-        />
+        !isStaleResult && (
+          <Pm25TrendChart
+            history={lastResult.history}
+            targetDate={lastResult.target_date}
+            forecastPm25={lastResult.pm25}
+            forecastCategory={lastResult.category}
+            actualTargetPm25={lastResult.actual}
+            actualTargetCategory={lastResult.actual_category}
+            title="Riwayat PM2.5 dan prakiraan H+1"
+            actualSeriesLabel="Riwayat aktual"
+            forecastSeriesLabel="Prediksi H+1"
+            staleNotice={loading ? "Memperbarui grafik..." : null}
+            footerText={chartFooterText}
+          />
+        )
       ) : (
+        // Pertahankan kode state kosong yang sudah ada di sini
         <Card className="rounded-2xl border border-border py-5 ring-0 sm:py-6">
           <CardHeader className="px-5 sm:px-6">
             <CardTitle className="text-lg font-bold text-foreground">
@@ -686,7 +675,6 @@ export function TimeMachinePage() {
       <DatePresetsDialog
         open={presetsOpen}
         onOpenChange={setPresetsOpen}
-        dataFrom={health?.data_from}
         minPredictDate={minPredictDate}
         dataUntil={health?.data_until}
         onSelectPreset={handleApplyExternalDate}

@@ -24,13 +24,13 @@ const PIPELINE_STEPS = [
   "Kumpulkan data atmosfer Jakarta.",
   "Bersihkan dan periksa kelengkapan data.",
   "Siapkan variabel fitur yang digunakan model.",
-  "Model aktif memperkirakan konsentrasi PM2.5 untuk besok (H+1).",
+  "Model aktif memperkirakan konsentrasi PM2.5 untuk hari target berikutnya (H+1).",
   "Terjemahkan hasil prediksi ke kategori ISPU dan saran aktivitas.",
 ]
 
 const USAGE_LIMITATIONS = [
   {
-    text: "Data berasal dari model atmosfer CAMS melalui Open-Meteo, bukan pengukuran sensor langsung.",
+    text: "Data berasal dari model atmosfer CAMS melalui Open-Meteo, bukan pengukuran langsung di lapangan.",
     emphasis: false,
   },
   {
@@ -38,11 +38,11 @@ const USAGE_LIMITATIONS = [
     emphasis: false,
   },
   {
-    text: "Prakiraan hanya berlaku untuk satu hari ke depan (H+1).",
+    text: "Prakiraan hanya berlaku untuk satu hari target ke depan dari tanggal acuan.",
     emphasis: false,
   },
   {
-    text: "Data tidak diperbarui secara real-time.",
+    text: "Data diperbarui berkala mengikuti ketersediaan model atmosfer CAMS.",
     emphasis: false,
   },
   {
@@ -151,7 +151,7 @@ export function AboutModelPage() {
       <PageHeader
         title="Tentang model dan data"
         description="Cara model membuat prakiraan, hasil pengujian, dan batas penggunaan."
-        statusSubtitle="Data bukan real-time"
+        statusSubtitle="Sumber model atmosfer CAMS"
       />
 
       {loading && !data ? (

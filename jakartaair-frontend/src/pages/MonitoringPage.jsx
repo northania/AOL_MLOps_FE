@@ -25,10 +25,16 @@ import {
 import { useHealth } from "@/hooks/useHealth"
 import {
   formatConcentration,
+  formatDayMonthIndonesian,
+  formatJakartaDateTime,
   formatMaeRatio,
   formatPValue,
   formatShortIndonesianDate,
 } from "@/lib/formatters"
+import {
+  evaluateMonitoringBanner,
+  extractOperationalSummary,
+} from "@/lib/monitoring"
 import { getMonitoring } from "@/services/api"
 import { cn } from "@/lib/utils"
 
@@ -87,55 +93,6 @@ function formatThresholdValue(value) {
   return String(num).replace(".", ",")
 }
 
-function buildBannerTriggerSummary(data) {
-  const driftShare = data?.drift_share
-  const driftThreshold = data?.thresholds?.drift_share
-  const maeRatio = data?.mae_ratio
-  const maeThreshold = data?.thresholds?.mae_ratio
-
-  const parts = []
-
-  if (
-    driftShare !== null &&
-    driftShare !== undefined &&
-    driftThreshold !== null &&
-    driftThreshold !== undefined
-  ) {
-    const shareNum = Number(driftShare)
-    const thresholdNum = Number(driftThreshold)
-    if (Number.isFinite(shareNum) && Number.isFinite(thresholdNum)) {
-      const sharePct = Math.round(shareNum * 100)
-      const thresholdPct = Math.round(thresholdNum * 100)
-      parts.push(
-        shareNum > thresholdNum
-          ? `Proporsi drift ${sharePct}% melampaui ambang ${thresholdPct}%.`
-          : `Proporsi drift ${sharePct}% belum melampaui ambang ${thresholdPct}%.`
-      )
-    }
-  }
-
-  if (
-    maeRatio !== null &&
-    maeRatio !== undefined &&
-    maeThreshold !== null &&
-    maeThreshold !== undefined
-  ) {
-    const ratioNum = Number(maeRatio)
-    const thresholdNum = Number(maeThreshold)
-    if (Number.isFinite(ratioNum) && Number.isFinite(thresholdNum)) {
-      const ratioText = formatMaeRatio(ratioNum).replace(".", ",")
-      const thresholdText = formatThresholdValue(thresholdNum)
-      parts.push(
-        ratioNum > thresholdNum
-          ? `Rasio MAE ${ratioText}× melampaui ambang ${thresholdText}×.`
-          : `Rasio MAE ${ratioText}× belum melampaui ambang ${thresholdText}×.`
-      )
-    }
-  }
-
-  return parts.join(" ")
-}
-
 function StatusBanner({
   data,
   requestedSimulate,
@@ -143,10 +100,10 @@ function StatusBanner({
   onToggleSimulate,
 }) {
   const isSimulatedData = Boolean(data?.simulated)
-  const retrainNeeded = Boolean(data?.retrain_needed)
-  const triggerSummary = buildBannerTriggerSummary(data)
+  const banner = evaluateMonitoringBanner(data)
+  const isWarning = banner.tone === "warning"
 
-  const bannerStyle = retrainNeeded
+  const bannerStyle = isWarning
     ? "border-[#EAB308]/50 bg-[#FEF3C7] text-[#111827]"
     : "border-[#BCE3F0] bg-[#E3F4FA] text-foreground"
 
@@ -162,10 +119,10 @@ function StatusBanner({
         <span
           className={cn(
             "mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full bg-white shadow-2xs",
-            retrainNeeded ? "text-[#B45309]" : "text-primary"
+            isWarning ? "text-[#B45309]" : "text-primary"
           )}
         >
-          {retrainNeeded ? (
+          {isWarning ? (
             <AlertTriangle className="size-4" aria-hidden="true" />
           ) : (
             <CheckCircle2 className="size-4" aria-hidden="true" />
@@ -174,9 +131,7 @@ function StatusBanner({
 
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-sm font-bold sm:text-base">
-              {retrainNeeded ? "Latih ulang disarankan" : "Model stabil"}
-            </h2>
+            <h2 className="text-sm font-bold sm:text-base">{banner.title}</h2>
             {isSimulatedData ? (
               <Badge className="rounded-md bg-[#111827] px-2 py-0.5 text-[11px] font-bold tracking-wide text-white uppercase">
                 SIMULASI
@@ -184,14 +139,14 @@ function StatusBanner({
             ) : null}
           </div>
 
-          {triggerSummary ? (
+          {banner.description ? (
             <p
               className={cn(
                 "mt-0.5 text-xs leading-relaxed",
-                retrainNeeded ? "text-[#422006]" : "text-muted-foreground"
+                isWarning ? "text-[#422006]" : "text-muted-foreground"
               )}
             >
-              {triggerSummary}
+              {banner.description}
             </p>
           ) : null}
 
@@ -199,11 +154,11 @@ function StatusBanner({
             <p
               className={cn(
                 "mt-1 text-xs leading-relaxed font-medium",
-                retrainNeeded ? "text-[#422006]" : "text-foreground"
+                isWarning ? "text-[#422006]" : "text-foreground"
               )}
             >
-              Simulasi hanya memengaruhi pemeriksaan drift; metrik MAE tetap
-              dihitung dari data asli.
+              Simulasi hanya memengaruhi pemeriksaan drift; metrik MAE arsip dan
+              ledger operasional tetap dihitung dari data asli.
             </p>
           ) : null}
         </div>
@@ -224,7 +179,7 @@ function StatusBanner({
           <span
             className={cn(
               "text-xs font-bold sm:text-sm",
-              retrainNeeded ? "text-[#111827]" : "text-foreground"
+              isWarning ? "text-[#111827]" : "text-foreground"
             )}
           >
             Simulasikan Drift (Demo)
@@ -384,36 +339,102 @@ export function MonitoringPage() {
 
   const driftRows = Array.isArray(data?.drift) ? data.drift : []
   const driftedCount = driftRows.filter((row) => Boolean(row.drifted)).length
+  const driftShareRaw = data?.drift_share
+  const driftShareNum =
+    driftShareRaw !== null && driftShareRaw !== undefined && driftShareRaw !== ""
+      ? Number(driftShareRaw)
+      : null
   const driftSharePercent =
-    data?.drift_share !== null && data?.drift_share !== undefined
-      ? Math.round(Number(data.drift_share) * 100)
+    driftShareNum !== null && Number.isFinite(driftShareNum)
+      ? Math.round(driftShareNum * 100)
+      : null
+  const driftThresholdRaw = data?.thresholds?.drift_share
+  const driftThresholdNum =
+    driftThresholdRaw !== null &&
+    driftThresholdRaw !== undefined &&
+    driftThresholdRaw !== ""
+      ? Number(driftThresholdRaw)
       : null
   const thresholdDriftPercent =
-    data?.thresholds?.drift_share !== null &&
-    data?.thresholds?.drift_share !== undefined
-      ? Math.round(Number(data.thresholds.drift_share) * 100)
+    driftThresholdNum !== null && Number.isFinite(driftThresholdNum)
+      ? Math.round(driftThresholdNum * 100)
       : null
-  const thresholdMaeRatio = data?.thresholds?.mae_ratio
+  const isDriftShareExceeded =
+    driftShareNum !== null &&
+    Number.isFinite(driftShareNum) &&
+    driftThresholdNum !== null &&
+    Number.isFinite(driftThresholdNum) &&
+    driftShareNum > driftThresholdNum
+  const driftFillPercent =
+    driftShareNum !== null && Number.isFinite(driftShareNum)
+      ? Math.min(100, Math.max(0, driftShareNum * 100))
+      : 0
+  const driftThresholdTickPercent =
+    driftThresholdNum !== null && Number.isFinite(driftThresholdNum)
+      ? Math.min(98, Math.max(2, driftThresholdNum * 100))
+      : 50
 
-  // Hitung lebar visual bar Rasio MAE dan cek apakah rasio MAE melampaui ambangnya sendiri
-  const ratioValue = Number(data?.mae_ratio)
-  const ratioThresholdNum = Number(thresholdMaeRatio)
+  const thresholdMaeRatio = data?.thresholds?.mae_ratio
+  const ratioRaw = data?.mae_ratio
+  const ratioValue =
+    ratioRaw !== null && ratioRaw !== undefined && ratioRaw !== ""
+      ? Number(ratioRaw)
+      : null
+  const ratioThresholdNum =
+    thresholdMaeRatio !== null &&
+    thresholdMaeRatio !== undefined &&
+    thresholdMaeRatio !== ""
+      ? Number(thresholdMaeRatio)
+      : null
   const isMaeRatioExceeded =
+    ratioValue !== null &&
     Number.isFinite(ratioValue) &&
+    ratioThresholdNum !== null &&
     Number.isFinite(ratioThresholdNum) &&
     ratioValue > ratioThresholdNum
-  const barMax = Number.isFinite(ratioThresholdNum)
-    ? Math.max(2, ratioThresholdNum * 1.6, Number.isFinite(ratioValue) ? ratioValue * 1.1 : 2)
-    : 2
-  const ratioFillPercent = Number.isFinite(ratioValue)
-    ? Math.min(100, Math.max(0, (ratioValue / barMax) * 100))
-    : 0
-  const thresholdTickPercent = Number.isFinite(ratioThresholdNum)
-    ? Math.min(98, Math.max(2, (ratioThresholdNum / barMax) * 100))
-    : 65
+  const barMax =
+    ratioThresholdNum !== null && Number.isFinite(ratioThresholdNum)
+      ? Math.max(
+          2,
+          ratioThresholdNum * 1.6,
+          ratioValue !== null && Number.isFinite(ratioValue)
+            ? ratioValue * 1.1
+            : 2
+        )
+      : 2
+  const ratioFillPercent =
+    ratioValue !== null && Number.isFinite(ratioValue)
+      ? Math.min(100, Math.max(0, (ratioValue / barMax) * 100))
+      : 0
+  const thresholdTickPercent =
+    ratioThresholdNum !== null && Number.isFinite(ratioThresholdNum)
+      ? Math.min(98, Math.max(2, (ratioThresholdNum / barMax) * 100))
+      : 65
 
   const isModeMismatchAfterError = Boolean(
     error && data && error.requestedSimulate !== Boolean(data.simulated)
+  )
+
+  const archiveRecentMae = data?.archive_recent_mae ?? data?.recent_mae
+  const evaluationPairs =
+    data?.evaluation_pairs !== null && data?.evaluation_pairs !== undefined
+      ? Number(data.evaluation_pairs)
+      : null
+  const maeWindowTargetText =
+    data?.mae_window?.target_from && data?.mae_window?.target_to
+      ? `${formatDayMonthIndonesian(
+          data.mae_window.target_from
+        )}–${formatShortIndonesianDate(data.mae_window.target_to)}`
+      : null
+
+  const operationalSummary = extractOperationalSummary(
+    data?.operational_forecasts
+  )
+  const monitoringCheckedAtWib = formatJakartaDateTime(
+    data?.monitoring_checked_at
+  )
+  const latestOpIssuedAtWib = formatJakartaDateTime(
+    operationalSummary.latestIssued?.issued_at
   )
 
   return (
@@ -461,6 +482,19 @@ export function MonitoringPage() {
 
       {data ? (
         <>
+          {data.api_disk_in_sync === false && health?.api_disk_in_sync !== false ? (
+            <Alert className="rounded-xl border-amber-300 bg-amber-50/90 px-4 py-3 text-amber-950">
+              <AlertTriangle className="size-4 text-amber-700" aria-hidden="true" />
+              <AlertTitle className="text-xs font-bold text-amber-950">
+                Pembaruan data belum dimuat oleh API
+              </AlertTitle>
+              <AlertDescription className="text-xs text-amber-900">
+                Data terbaru di disk belum tersinkron dengan versi yang sedang
+                dilayani API.
+              </AlertDescription>
+            </Alert>
+          ) : null}
+
           <StatusBanner
             data={data}
             requestedSimulate={requestedSimulate}
@@ -468,21 +502,21 @@ export function MonitoringPage() {
             onToggleSimulate={handleToggleSimulate}
           />
 
-          {/* 3 Kartu Metrik MAE */}
+          {/* 4 Kartu Metrik Evaluasi Arsip & Pemicu */}
           <section
-            aria-label="Ringkasan metrik galat prediksi"
+            aria-label="Ringkasan metrik evaluasi arsip dan indikator drift"
             aria-busy={loading}
-            className="grid grid-cols-1 gap-5 md:grid-cols-3"
+            className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4"
           >
             <Card className="rounded-2xl border border-border py-5 ring-0">
               <CardContent className="flex h-full flex-col justify-between gap-3 px-5">
                 <div>
                   <p className="text-xs font-medium text-muted-foreground">
-                    MAE {data.window_days ?? "—"} hari terakhir
+                    MAE evaluasi arsip
                   </p>
                   <div className="mt-2.5 flex items-baseline gap-2">
-                    <span className="text-4xl font-bold tracking-tight text-foreground tabular-nums sm:text-[42px]">
-                      {formatConcentration(data.recent_mae)}
+                    <span className="text-3xl font-bold tracking-tight text-foreground tabular-nums sm:text-4xl">
+                      {formatConcentration(archiveRecentMae)}
                     </span>
                     <span className="text-sm font-medium text-muted-foreground">
                       µg/m³
@@ -491,7 +525,13 @@ export function MonitoringPage() {
                 </div>
 
                 <p className="text-xs text-muted-foreground">
-                  Pemeriksaan per {formatShortIndonesianDate(data.checked_at)}
+                  {Number.isFinite(evaluationPairs)
+                    ? `${evaluationPairs} pasangan evaluasi arsip${
+                        maeWindowTargetText ? ` (${maeWindowTargetText})` : ""
+                      }`
+                    : `Jendela ${data.window_days ?? 30} hari · per ${formatShortIndonesianDate(
+                        data.checked_at
+                      )}`}
                 </p>
               </CardContent>
             </Card>
@@ -503,7 +543,7 @@ export function MonitoringPage() {
                     MAE pada data uji
                   </p>
                   <div className="mt-2.5 flex items-baseline gap-2">
-                    <span className="text-4xl font-bold tracking-tight text-foreground tabular-nums sm:text-[42px]">
+                    <span className="text-3xl font-bold tracking-tight text-foreground tabular-nums sm:text-4xl">
                       {formatConcentration(data.test_mae)}
                     </span>
                     <span className="text-sm font-medium text-muted-foreground">
@@ -526,15 +566,17 @@ export function MonitoringPage() {
               <CardContent className="flex h-full flex-col justify-between gap-3 px-5">
                 <div>
                   <p className="text-xs font-medium text-muted-foreground">
-                    Rasio MAE
+                    Rasio MAE arsip
                   </p>
                   <div className="mt-2.5 flex items-baseline gap-1.5">
-                    <span className="text-4xl font-bold tracking-tight text-foreground tabular-nums sm:text-[42px]">
+                    <span className="text-3xl font-bold tracking-tight text-foreground tabular-nums sm:text-4xl">
                       {formatMaeRatio(data.mae_ratio)}
                     </span>
-                    <span className="text-sm font-medium text-muted-foreground">
-                      ×
-                    </span>
+                    {ratioValue !== null && Number.isFinite(ratioValue) ? (
+                      <span className="text-sm font-medium text-muted-foreground">
+                        ×
+                      </span>
+                    ) : null}
                   </div>
                 </div>
 
@@ -553,7 +595,8 @@ export function MonitoringPage() {
                       )}
                       style={{ width: `${ratioFillPercent}%` }}
                     />
-                    {Number.isFinite(ratioThresholdNum) ? (
+                    {ratioThresholdNum !== null &&
+                    Number.isFinite(ratioThresholdNum) ? (
                       <span
                         className="absolute top-1/2 h-3.5 w-0.5 -translate-y-1/2 bg-foreground"
                         style={{ left: `${thresholdTickPercent}%` }}
@@ -562,7 +605,7 @@ export function MonitoringPage() {
                     ) : null}
                   </div>
                   <p className="text-xs text-muted-foreground">
-                    Ambang saran latih ulang: &gt;{" "}
+                    Ambang: &gt;{" "}
                     {thresholdMaeRatio !== null && thresholdMaeRatio !== undefined
                       ? `${formatThresholdValue(thresholdMaeRatio)}×`
                       : "—"}
@@ -570,7 +613,185 @@ export function MonitoringPage() {
                 </div>
               </CardContent>
             </Card>
+
+            <Card className="rounded-2xl border border-border py-5 ring-0">
+              <CardContent className="flex h-full flex-col justify-between gap-3 px-5">
+                <div>
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <p className="text-xs font-medium text-muted-foreground">
+                      Proporsi drift
+                    </p>
+                    {data.simulated ? (
+                      <Badge className="rounded-md bg-[#111827] px-1.5 py-0.5 text-[10px] font-bold tracking-wide text-white uppercase">
+                        SIMULASI
+                      </Badge>
+                    ) : null}
+                  </div>
+                  <div className="mt-2.5 flex items-baseline gap-1.5">
+                    <span className="text-3xl font-bold tracking-tight text-foreground tabular-nums sm:text-4xl">
+                      {driftSharePercent !== null ? `${driftSharePercent}%` : "—"}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <div
+                    className="relative h-2 w-full rounded-full bg-[#E8F1F6]"
+                    role="img"
+                    aria-label={`Proporsi drift ${
+                      driftSharePercent !== null ? `${driftSharePercent}%` : "—"
+                    } terhadap ambang ${
+                      thresholdDriftPercent !== null
+                        ? `${thresholdDriftPercent}%`
+                        : "—"
+                    }`}
+                  >
+                    <div
+                      className={cn(
+                        "h-full rounded-full transition-all",
+                        isDriftShareExceeded ? "bg-[#EAB308]" : "bg-primary"
+                      )}
+                      style={{ width: `${driftFillPercent}%` }}
+                    />
+                    {driftThresholdNum !== null &&
+                    Number.isFinite(driftThresholdNum) ? (
+                      <span
+                        className="absolute top-1/2 h-3.5 w-0.5 -translate-y-1/2 bg-foreground"
+                        style={{ left: `${driftThresholdTickPercent}%` }}
+                        aria-hidden="true"
+                      />
+                    ) : null}
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    {driftRows.length > 0
+                      ? `${driftedCount}/${driftRows.length} polutan · `
+                      : ""}
+                    Ambang: &gt;{" "}
+                    {thresholdDriftPercent !== null
+                      ? `${thresholdDriftPercent}%`
+                      : "—"}
+                  </p>
+                </div>
+              </CardContent>
+            </Card>
           </section>
+
+          {/* Ringkasan Monitoring Operasional */}
+          <Card className="rounded-2xl border border-border py-5 ring-0 sm:py-6">
+            <CardHeader className="flex flex-col gap-1.5 px-5 sm:flex-row sm:items-start sm:justify-between sm:px-6">
+              <div>
+                <CardTitle className="text-lg font-bold text-foreground">
+                  Monitoring prakiraan operasional
+                </CardTitle>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Pencatatan prakiraan harian yang diterbitkan API dan hasil
+                  evaluasi terhadap data target CAMS.
+                </p>
+              </div>
+              {monitoringCheckedAtWib ? (
+                <p className="text-xs text-muted-foreground sm:text-right">
+                  Diperiksa: {monitoringCheckedAtWib}
+                </p>
+              ) : null}
+            </CardHeader>
+
+            <CardContent className="flex flex-col gap-4 px-5 sm:px-6">
+              {!operationalSummary.available ? (
+                <p className="rounded-xl border border-dashed border-border bg-[#F8FCFE] px-4 py-3 text-xs text-muted-foreground">
+                  Ringkasan ledger prakiraan operasional belum tersedia dari API.
+                </p>
+              ) : (
+                <>
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                    <div className="rounded-xl border border-border bg-[#F7FBFD] px-4 py-3.5">
+                      <p className="text-xs font-medium text-muted-foreground">
+                        Prakiraan diterbitkan
+                      </p>
+                      <p className="mt-1.5 text-2xl font-bold text-foreground tabular-nums">
+                        {operationalSummary.issuedCount !== null &&
+                        operationalSummary.issuedCount !== undefined
+                          ? operationalSummary.issuedCount
+                          : "—"}
+                      </p>
+                      {operationalSummary.pendingCount !== null &&
+                      operationalSummary.pendingCount !== undefined ? (
+                        <p className="mt-1 text-[11px] text-muted-foreground">
+                          {operationalSummary.pendingCount} menunggu evaluasi
+                        </p>
+                      ) : null}
+                    </div>
+
+                    <div className="rounded-xl border border-border bg-[#F7FBFD] px-4 py-3.5">
+                      <p className="text-xs font-medium text-muted-foreground">
+                        Sudah dievaluasi
+                      </p>
+                      <p className="mt-1.5 text-2xl font-bold text-foreground tabular-nums">
+                        {operationalSummary.evaluatedCount !== null &&
+                        operationalSummary.evaluatedCount !== undefined
+                          ? operationalSummary.evaluatedCount
+                          : "—"}
+                      </p>
+                      <p className="mt-1 text-[11px] text-muted-foreground">
+                        Dibandingkan dengan observasi CAMS
+                      </p>
+                    </div>
+
+                    <div className="rounded-xl border border-border bg-[#F7FBFD] px-4 py-3.5">
+                      <p className="text-xs font-medium text-muted-foreground">
+                        MAE operasional
+                      </p>
+                      <p
+                        className={cn(
+                          "mt-1.5 font-bold text-foreground tabular-nums",
+                          operationalSummary.hasEvaluatedMae
+                            ? "text-2xl"
+                            : "text-lg"
+                        )}
+                      >
+                        {operationalSummary.maeDisplay}
+                      </p>
+                      <p className="mt-1 text-[11px] text-muted-foreground">
+                        {operationalSummary.hasEvaluatedMae
+                          ? "Rata-rata galat absolut operasional"
+                          : "Evaluasi menunggu data hari target"}
+                      </p>
+                    </div>
+                  </div>
+
+                  {operationalSummary.latestIssued ? (
+                    <p className="text-xs text-muted-foreground">
+                      Terbit terakhir: target{" "}
+                      <span className="font-medium text-foreground">
+                        {formatShortIndonesianDate(
+                          operationalSummary.latestIssued.target_date
+                        )}
+                      </span>{" "}
+                      (acuan{" "}
+                      {formatShortIndonesianDate(
+                        operationalSummary.latestIssued.reference_date
+                      )}
+                      ) ·{" "}
+                      <span className="font-medium text-foreground">
+                        {formatConcentration(
+                          operationalSummary.latestIssued.predicted_pm25
+                        )}{" "}
+                        µg/m³
+                      </span>
+                      {latestOpIssuedAtWib ? ` · ${latestOpIssuedAtWib}` : ""}.
+                    </p>
+                  ) : null}
+
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    Evaluasi prakiraan operasional menunggu ketersediaan data
+                    CAMS untuk hari target.
+                    {data.simulated
+                      ? " Simulasi drift tidak memengaruhi metrik MAE arsip maupun ledger prakiraan operasional."
+                      : ""}
+                  </p>
+                </>
+              )}
+            </CardContent>
+          </Card>
 
           {/* Tabel Drift 5 Polutan */}
           <Card className="rounded-2xl border border-border py-5 ring-0 sm:py-6">

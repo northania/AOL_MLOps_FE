@@ -33,7 +33,7 @@ function ChartTooltip({ active, payload }) {
     return (
       <div className="rounded-xl bg-[#164E78] px-3.5 py-2.5 text-white shadow-lg">
         <p className="text-[10px] font-semibold tracking-wider text-[#B6DDF0] uppercase">
-          {formatShortIndonesianDate(point.date)} · TARGET H+1
+          {formatShortIndonesianDate(point.date)} · TARGET PRAKIRAAN
         </p>
         {hasForecast ? (
           <p className="mt-1 text-sm font-bold tabular-nums">

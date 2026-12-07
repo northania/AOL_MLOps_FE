@@ -1,5 +1,5 @@
 import { Suspense } from "react"
-import { AlertCircle, RefreshCw, Wind } from "lucide-react"
+import { AlertCircle, AlertTriangle, RefreshCw, Wind } from "lucide-react"
 import { Link, NavLink, Outlet } from "react-router-dom"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -87,6 +87,19 @@ export function AppLayout() {
           </Alert>
         ) : null}
 
+        {health?.api_disk_in_sync === false ? (
+          <Alert className="rounded-xl border-amber-300 bg-amber-50/90 px-4 py-3 text-amber-950">
+            <AlertTriangle className="size-4 text-amber-700" aria-hidden="true" />
+            <AlertTitle className="text-xs font-bold text-amber-950">
+              Pembaruan data belum dimuat oleh API
+            </AlertTitle>
+            <AlertDescription className="text-xs text-amber-900">
+              Data terbaru di disk belum tersinkron dengan versi yang sedang
+              dilayani API.
+            </AlertDescription>
+          </Alert>
+        ) : null}
+
         <Suspense
           fallback={
             <div
@@ -115,7 +128,7 @@ export function AppLayout() {
             {health.trained_until
               ? `, dilatih hingga ${formatShortIndonesianDate(health.trained_until)}`
               : health.data_until
-              ? ` · Data hingga ${formatShortIndonesianDate(health.data_until)}`
+              ? ` · Batas dataset ${formatShortIndonesianDate(health.data_until)}`
               : ""}
           </p>
         ) : (

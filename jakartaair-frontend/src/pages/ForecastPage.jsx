@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import {
   AlertCircle,
+  AlertTriangle,
   Info,
   MapPin,
   Minus,
@@ -19,9 +20,12 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useHealth } from "@/hooks/useHealth"
 import {
+  classifyForecastTarget,
   formatConcentration,
-  formatDayMonthIndonesian,
+  formatJakartaDateTime,
   formatLongIndonesianDate,
+  formatShortIndonesianDate,
+  getTodayJakartaIsoDate,
 } from "@/lib/formatters"
 import { getContrastTextColor } from "@/lib/ispu"
 import { getPredict } from "@/services/api"
@@ -51,7 +55,7 @@ function ForecastComparison({ todayPm25, predictedPm25 }) {
     return (
       <span className="inline-flex items-center gap-1.5 text-xs font-medium text-primary">
         <Minus className="size-3.5 shrink-0" aria-hidden="true" />
-        Sama seperti hari ini
+        Sama seperti tanggal acuan
       </span>
     )
   }
@@ -60,7 +64,7 @@ function ForecastComparison({ todayPm25, predictedPm25 }) {
     return (
       <span className="inline-flex items-center gap-1.5 text-xs font-medium text-primary">
         <TrendingUp className="size-3.5 shrink-0" aria-hidden="true" />
-        Besok naik {formattedDiff} µg/m³
+        Naik {formattedDiff} µg/m³ dari tanggal acuan
       </span>
     )
   }
@@ -68,9 +72,32 @@ function ForecastComparison({ todayPm25, predictedPm25 }) {
   return (
     <span className="inline-flex items-center gap-1.5 text-xs font-medium text-primary">
       <TrendingDown className="size-3.5 shrink-0" aria-hidden="true" />
-      Besok turun {formattedDiff} µg/m³
+      Turun {formattedDiff} µg/m³ dari tanggal acuan
     </span>
   )
+}
+
+function getPageDescription(predict, targetInfo) {
+  if (!predict || !targetInfo) {
+    return "Lihat prakiraan PM2.5 harian Jakarta sebelum beraktivitas di luar."
+  }
+
+  switch (targetInfo.kind) {
+    case "today":
+      return "Lihat prakiraan PM2.5 hari ini sebelum beraktivitas di luar."
+    case "tomorrow":
+      return "Lihat prakiraan PM2.5 besok sebelum beraktivitas di luar."
+    case "past":
+      return `Menampilkan prakiraan PM2.5 historis untuk ${formatShortIndonesianDate(
+        predict.target_date
+      )} (belum diperbarui ke tanggal sekarang).`
+    case "future":
+      return `Lihat prakiraan PM2.5 untuk ${formatShortIndonesianDate(
+        predict.target_date
+      )} sebelum beraktivitas di luar.`
+    default:
+      return "Lihat prakiraan PM2.5 harian Jakarta sebelum beraktivitas di luar."
+  }
 }
 
 function ForecastSkeleton() {
@@ -120,7 +147,7 @@ function ForecastSkeleton() {
 
 export function ForecastPage() {
   // Mengonsumsi status health bersama agar /health tidak dipanggil ulang di halaman ini
-  useHealth()
+  const { data: health } = useHealth()
 
   const [predict, setPredict] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -169,14 +196,27 @@ export function ForecastPage() {
     }
   }, [])
 
+  const todayJakartaIso = getTodayJakartaIsoDate()
+  const targetInfo = predict
+    ? classifyForecastTarget(predict.target_date, todayJakartaIso)
+    : null
+
   const categoryColor = predict?.color || "#2563EB"
   const categoryTextColor = getContrastTextColor(categoryColor, predict?.category)
+
+  const dataUpdatedText = formatJakartaDateTime(health?.data_updated_at)
+  const predictionIssuedText = formatJakartaDateTime(
+    predict?.prediction_issued_at || health?.prediction_issued_at
+  )
+  const historyCount = Array.isArray(predict?.history)
+    ? predict.history.length
+    : 0
 
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Prakiraan kualitas udara"
-        description="Lihat perkiraan PM2.5 besok sebelum beraktivitas di luar."
+        description={getPageDescription(predict, targetInfo)}
       />
 
       {loading && !predict ? (
@@ -202,8 +242,27 @@ export function ForecastPage() {
             </Button>
           </AlertDescription>
         </Alert>
-      ) : predict ? (
+      ) : predict && targetInfo ? (
         <>
+          {targetInfo.isOutdated ? (
+            <Alert className="rounded-xl border-amber-300 bg-amber-50/90 px-4 py-3 text-amber-950">
+              <AlertTriangle
+                className="size-4 text-amber-700"
+                aria-hidden="true"
+              />
+              <AlertTitle className="text-xs font-bold text-amber-950">
+                Prakiraan belum diperbarui
+              </AlertTitle>
+              <AlertDescription className="text-xs text-amber-900">
+                Target prakiraan (
+                {formatShortIndonesianDate(predict.target_date)}) sudah lewat
+                dibanding tanggal hari ini di Asia/Jakarta (
+                {formatShortIndonesianDate(todayJakartaIso)}). Nilai berikut
+                bukan prakiraan untuk hari ini atau besok.
+              </AlertDescription>
+            </Alert>
+          ) : null}
+
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
             {/* Kartu utama prakiraan PM2.5 untuk target_date */}
             <Card className="rounded-2xl border border-border py-5 ring-0 sm:py-6 lg:col-span-8">
@@ -212,12 +271,22 @@ export function ForecastPage() {
                   <div>
                     <p className="inline-flex items-center gap-1.5 text-xs font-semibold tracking-wider text-primary uppercase">
                       <MapPin className="size-3.5 shrink-0" aria-hidden="true" />
-                      JAKARTA / PRAKIRAAN H+1
+                      JAKARTA / {targetInfo.label.toUpperCase()}
                     </p>
 
-                    <h2 className="mt-3 text-lg font-bold text-foreground">
-                      PM2.5 besok
-                    </h2>
+                    <div className="mt-3 flex flex-wrap items-center gap-2">
+                      <h2 className="text-lg font-bold text-foreground">
+                        {targetInfo.cardHeading}
+                      </h2>
+                      {targetInfo.isOutdated ? (
+                        <Badge
+                          variant="outline"
+                          className="border-amber-300 bg-amber-50 text-amber-900"
+                        >
+                          Belum diperbarui
+                        </Badge>
+                      ) : null}
+                    </div>
                     <p className="mt-0.5 text-sm text-muted-foreground">
                       {formatLongIndonesianDate(predict.target_date)}
                     </p>
@@ -261,17 +330,28 @@ export function ForecastPage() {
                 </div>
 
                 <IspuScaleBar category={predict.category} />
+
+                {dataUpdatedText || predictionIssuedText ? (
+                  <div className="mt-4 flex flex-wrap gap-x-5 gap-y-1 border-t border-border/70 pt-3 text-[11px] text-muted-foreground">
+                    {predictionIssuedText ? (
+                      <span>Prakiraan terbit: {predictionIssuedText}</span>
+                    ) : null}
+                    {dataUpdatedText ? (
+                      <span>Data CAMS diperbarui: {dataUpdatedText}</span>
+                    ) : null}
+                  </div>
+                ) : null}
               </CardContent>
             </Card>
 
-            {/* Kolom kanan: PM2.5 hari ini + Legenda ISPU */}
+            {/* Kolom kanan: PM2.5 tanggal acuan + Legenda ISPU */}
             <div className="flex flex-col gap-5 lg:col-span-4">
               <Card className="rounded-2xl border border-border py-5 ring-0">
                 <CardContent className="px-5">
                   <p className="text-xs font-medium text-muted-foreground">
-                    PM2.5 hari ini
+                    PM2.5 tanggal acuan
                     {predict.date
-                      ? ` (${formatDayMonthIndonesian(predict.date)})`
+                      ? ` (${formatShortIndonesianDate(predict.date)})`
                       : ""}
                   </p>
 
@@ -302,9 +382,14 @@ export function ForecastPage() {
             targetDate={predict.target_date}
             forecastPm25={predict.pm25}
             forecastCategory={predict.category}
+            title={
+              historyCount > 0
+                ? `Riwayat ${historyCount} hari dan prakiraan target`
+                : "Riwayat dan prakiraan target"
+            }
           />
 
-          {/* Disclaimer wajib dari docs/backend-contract.pdf Bagian 6 */}
+          {/* Disclaimer wajib: sumber model atmosfer CAMS, bukan pengukuran langsung */}
           <aside
             aria-label="Catatan dan batasan data prakiraan"
             className="flex items-start gap-2.5 rounded-xl border border-border bg-card px-4 py-3 text-xs leading-relaxed text-muted-foreground"
@@ -315,9 +400,9 @@ export function ForecastPage() {
             />
             <p>
               <span className="font-semibold text-foreground">Catatan:</span>{" "}
-              Data berasal dari model atmosfer CAMS (bukan sensor langsung),
-              menggunakan satu titik koordinat untuk seluruh Jakarta, dan
-              informasi ini bukan saran medis.
+              Data berasal dari model atmosfer CAMS melalui Open-Meteo (bukan
+              pengukuran langsung di lapangan), menggunakan satu titik koordinat
+              untuk seluruh Jakarta, dan informasi ini bukan saran medis.
             </p>
           </aside>
         </>

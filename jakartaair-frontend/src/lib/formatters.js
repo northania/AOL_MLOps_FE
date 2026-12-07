@@ -245,3 +245,115 @@ export function formatPValue(value) {
 export function formatMaeRatio(value) {
   return formatModelMetric(value, 2)
 }
+
+/**
+ * Mengembalikan tanggal kalender YYYY-MM-DD hari ini pada zona waktu Asia/Jakarta.
+ */
+export function getTodayJakartaIsoDate(now = new Date()) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Jakarta",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(now)
+
+  const year = parts.find((p) => p.type === "year")?.value
+  const month = parts.find((p) => p.type === "month")?.value
+  const day = parts.find((p) => p.type === "day")?.value
+
+  if (!year || !month || !day) return null
+  return `${year}-${month}-${day}`
+}
+
+/**
+ * Mengembalikan tanggal kalender YYYY-MM-DD kemarin pada zona waktu Asia/Jakarta.
+ */
+export function getYesterdayJakartaIsoDate(now = new Date()) {
+  const todayIso = getTodayJakartaIsoDate(now)
+  if (!todayIso) return null
+  return addDaysToIsoDate(todayIso, -1)
+}
+
+/**
+ * Mengklasifikasikan target_date prakiraan terhadap tanggal hari ini di Asia/Jakarta.
+ */
+export function classifyForecastTarget(
+  targetDate,
+  todayJakartaIso = getTodayJakartaIsoDate()
+) {
+  if (!isValidIsoDate(targetDate) || !isValidIsoDate(todayJakartaIso)) {
+    return {
+      kind: "unknown",
+      label: "Prakiraan PM2.5",
+      cardHeading: "Prakiraan PM2.5",
+      isOutdated: false,
+    }
+  }
+
+  const tomorrowIso = addDaysToIsoDate(todayJakartaIso, 1)
+
+  if (targetDate === todayJakartaIso) {
+    return {
+      kind: "today",
+      label: "Prakiraan hari ini",
+      cardHeading: "PM2.5 hari ini",
+      isOutdated: false,
+    }
+  }
+
+  if (targetDate === tomorrowIso) {
+    return {
+      kind: "tomorrow",
+      label: "Prakiraan besok",
+      cardHeading: "PM2.5 besok",
+      isOutdated: false,
+    }
+  }
+
+  if (compareIsoDates(targetDate, todayJakartaIso) < 0) {
+    return {
+      kind: "past",
+      label: "Prakiraan historis",
+      cardHeading: `Prakiraan historis (${formatShortIndonesianDate(targetDate)})`,
+      isOutdated: true,
+    }
+  }
+
+  const shortDate = formatShortIndonesianDate(targetDate)
+  return {
+    kind: "future",
+    label: `Prakiraan untuk ${shortDate}`,
+    cardHeading: `PM2.5 untuk ${shortDate}`,
+    isOutdated: false,
+  }
+}
+
+/**
+ * Memformat timestamp ISO ke tanggal dan jam zona waktu Asia/Jakarta (WIB).
+ * Mengembalikan null bila kosong atau tidak valid agar UI aman membedakan ketiadaan data.
+ */
+export function formatJakartaDateTime(timestampStr) {
+  if (!timestampStr || typeof timestampStr !== "string") return null
+  const dateObj = new Date(timestampStr)
+  if (Number.isNaN(dateObj.getTime())) return null
+
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Jakarta",
+    year: "numeric",
+    month: "numeric",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).formatToParts(dateObj)
+
+  const year = parts.find((p) => p.type === "year")?.value
+  const month = Number(parts.find((p) => p.type === "month")?.value)
+  const day = parts.find((p) => p.type === "day")?.value
+  const hour = parts.find((p) => p.type === "hour")?.value
+  const minute = parts.find((p) => p.type === "minute")?.value
+
+  if (!year || !month || !day || !hour || !minute) return null
+  const normalizedHour = hour === "24" ? "00" : hour
+  return `${day} ${SHORT_MONTHS_ID[month - 1]} ${year}, ${normalizedHour}:${minute} WIB`
+}

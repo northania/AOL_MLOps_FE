@@ -12,6 +12,10 @@ export const MOCK_HEALTH = {
   model: "LightGBM + Optuna",
   trained_until: "2025-08-21",
   test_mae: 11.7,
+  api_disk_in_sync: true,
+  data_updated_at: "2026-02-18T01:00:00+07:00",
+  prediction_issued_at: "2026-02-18T01:00:05+07:00",
+  public_reload_mode: "demo",
 }
 
 const MOCK_CATEGORY_SPECS = [
@@ -196,7 +200,9 @@ export function buildMockPredictResponse(dateParam) {
 export const MOCK_MONITORING_NORMAL = {
   checked_at: "2026-02-18",
   window_days: 30,
+  evaluation_pairs: 29,
   recent_mae: 12.4,
+  archive_recent_mae: 12.4,
   test_mae: 11.7,
   mae_ratio: 1.06,
   drift: [
@@ -213,14 +219,23 @@ export const MOCK_MONITORING_NORMAL = {
     mae_ratio: 1.3,
     drift_share: 0.5,
   },
+  operational_forecasts: {
+    operational_issued_count: 1,
+    operational_evaluated_count: 0,
+    operational_pending_count: 1,
+    operational_mean_abs_error: null,
+    operational_evaluation_status: "belum tersedia",
+  },
 }
 
 export const MOCK_MONITORING_SIMULATED = {
   checked_at: "2026-02-18",
   window_days: 30,
-  recent_mae: 21.1,
+  evaluation_pairs: 29,
+  recent_mae: 12.4,
+  archive_recent_mae: 12.4,
   test_mae: 11.7,
-  mae_ratio: 1.8,
+  mae_ratio: 1.06,
   drift: [
     { column: "pm2_5", p_value: 0.001, drifted: true },
     { column: "pm10", p_value: 0.03, drifted: true },
@@ -234,6 +249,13 @@ export const MOCK_MONITORING_SIMULATED = {
   thresholds: {
     mae_ratio: 1.3,
     drift_share: 0.5,
+  },
+  operational_forecasts: {
+    operational_issued_count: 1,
+    operational_evaluated_count: 0,
+    operational_pending_count: 1,
+    operational_mean_abs_error: null,
+    operational_evaluation_status: "belum tersedia",
   },
 }
 
