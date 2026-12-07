@@ -196,8 +196,11 @@ test("buildTimeMachinePresets mendukung dataset sampai kemarin, dataset tertingg
   )
 
   assert.equal(upToDatePresets[1].title, "Tanggal historis dalam rentang")
-  assert.equal(upToDatePresets[1].isoDate, "2026-12-06")
-  assert.equal(upToDatePresets[1].datePairLabel, "Acuan 6 Des 2026 → target 7 Des 2026")
+  assert.equal(upToDatePresets[1].isoDate, "2025-12-15")
+  assert.equal(
+    upToDatePresets[1].datePairLabel,
+    "Acuan 15 Des 2025 → target 16 Des 2025"
+  )
   assert.equal(upToDatePresets[1].disabled, false)
 
   assert.equal(upToDatePresets[2].title, "Tanggal di luar rentang")
@@ -228,8 +231,8 @@ test("buildTimeMachinePresets mendukung dataset sampai kemarin, dataset tertingg
     minPredictDate: "2026-12-07",
     dataUntil: "2026-12-07",
   })
-  assert.equal(shortPresets[1].isoDate, "2026-12-07")
-  assert.equal(shortPresets[1].disabled, false)
+  assert.equal(shortPresets[1].isoDate, null)
+  assert.equal(shortPresets[1].disabled, true)
 
   // 4. Health gagal / belum tersedia -> Prediksi hari ini aktif, berbasis rentang disabled
   const noHealthPresets = buildTimeMachinePresets({

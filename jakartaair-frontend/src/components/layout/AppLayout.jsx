@@ -1,5 +1,5 @@
 import { Suspense } from "react"
-import { AlertCircle, AlertTriangle, RefreshCw, Wind } from "lucide-react"
+import { AlertCircle, AlertTriangle, RefreshCw } from "lucide-react"
 import { Link, NavLink, Outlet } from "react-router-dom"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -26,9 +26,12 @@ export function AppLayout() {
             to="/"
             className="inline-flex w-fit items-center gap-2.5 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <span className="flex size-9 items-center justify-center rounded-xl bg-secondary text-primary">
-              <Wind className="size-5" aria-hidden="true" />
-            </span>
+            <img
+              src="/brand/jakartaair-logo.png"
+              alt=""
+              aria-hidden="true"
+              className="size-9 shrink-0 object-contain"
+            />
             <span className="flex flex-col leading-none">
               <span className="text-lg font-bold tracking-tight text-foreground">
                 JakartaAir
