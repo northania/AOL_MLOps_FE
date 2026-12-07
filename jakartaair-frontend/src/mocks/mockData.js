@@ -94,10 +94,10 @@ function buildMockHistory(endDate, dataFrom) {
 
 /**
  * Menghasilkan respons mock untuk GET /predict dan GET /predict?date=YYYY-MM-DD.
- * Mengikuti aturan validasi 422 (format salah) dan 400 (di luar rentang) di kontrak.
+ * Mengikuti batas backend (lag maksimum 30 hari -> data_from + 30 hari) serta status 400/422.
  */
 export function buildMockPredictResponse(dateParam) {
-  const minDate = addDaysToIsoDate(MOCK_HEALTH.data_from, 14)
+  const minDate = addDaysToIsoDate(MOCK_HEALTH.data_from, 30)
   const maxDate = MOCK_HEALTH.data_until
   const resolvedDate = dateParam || maxDate
 

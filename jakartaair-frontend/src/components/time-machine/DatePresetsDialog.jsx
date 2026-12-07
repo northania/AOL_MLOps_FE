@@ -26,7 +26,7 @@ function buildPresets({ minPredictDate, dataFrom, dataUntil }) {
       ? preferredHistorical
       : addDaysToIsoDate(dataUntil, -30) || minPredictDate
 
-  const outOfRangeDate = addDaysToIsoDate(dataFrom, 13)
+  const outOfRangeDate = addDaysToIsoDate(minPredictDate, -1)
 
   return [
     {

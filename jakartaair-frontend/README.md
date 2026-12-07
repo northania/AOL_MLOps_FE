@@ -1,16 +1,61 @@
-# React + Vite
+# JakartaAir Forecast — Frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Antarmuka web untuk memantau prakiraan PM2.5 Jakarta (H+1), eksplorasi historis (**Time Machine**), monitoring drift/galat model, dan informasi perbandingan model.
 
-Currently, two official plugins are available:
+## Tech Stack
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+- React + Vite (JavaScript)
+- Tailwind CSS v4 + shadcn/ui (Base UI preset Nova)
+- React Router DOM
+- Recharts
 
-## React Compiler
+## Konfigurasi Environment
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+Salin `.env.example` menjadi `.env.local`:
 
-## Expanding the ESLint configuration
+```env
+# false = terhubung ke backend FastAPI asli, true = pakai data mock lokal
+VITE_USE_MOCKS=false
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+# Base URL backend FastAPI (tanpa trailing slash)
+VITE_API_BASE_URL=http://localhost:8000
+```
+
+## Cara Menjalankan Kedua Server
+
+### 1. Jalankan Backend (FastAPI)
+
+Jalankan server backend dari folder saudara `../AOL_MLOps_BE` (lihat dokumentasi pada proyek backend tersebut) agar API aktif di `http://localhost:8000`.
+
+- Dokumentasi interaktif Swagger tersedia di `http://localhost:8000/docs`.
+- Skema OpenAPI tersedia di `http://localhost:8000/openapi.json`.
+- Pastikan konfigurasi CORS backend (`FRONTEND_ORIGINS`) mengizinkan origin frontend `http://localhost:5173` (default sesuai kontrak API).
+
+### 2. Jalankan Frontend (Vite)
+
+Di folder proyek ini (`jakartaair-frontend`):
+
+```bash
+npm install
+npm run dev
+```
+
+Frontend akan berjalan di `http://localhost:5173`. Jika `VITE_USE_MOCKS=false`, semua halaman mengambil data langsung dari `http://localhost:8000`.
+
+## Pemeriksaan Kode dan Build
+
+```bash
+# Cek aturan ESLint
+npm run lint
+
+# Build produksi ke folder dist/
+npm run build
+```
+
+## Mode Mock (Opsional)
+
+Untuk menguji antarmuka tanpa backend aktif, ubah `.env.local` menjadi `VITE_USE_MOCKS=true` lalu jalankan ulang `npm run dev`. Parameter URL opsional saat `VITE_USE_MOCKS=true`:
+
+- `?mockDelay=1500` — mensimulasikan loading lambat.
+- `?mockError=health` (atau `predict`, `monitoring`, `models`, `reload`) — mensimulasikan kegagalan endpoint.
+- `?mockEmpty=models` — mensimulasikan daftar perbandingan model kosong.

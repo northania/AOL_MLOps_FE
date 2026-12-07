@@ -111,8 +111,12 @@ export function AppLayout() {
           <Skeleton className="h-4 w-64" />
         ) : health ? (
           <p>
-            {health.model}, dilatih hingga{" "}
-            {formatShortIndonesianDate(health.trained_until)}
+            {health.model}
+            {health.trained_until
+              ? `, dilatih hingga ${formatShortIndonesianDate(health.trained_until)}`
+              : health.data_until
+              ? ` · Data hingga ${formatShortIndonesianDate(health.data_until)}`
+              : ""}
           </p>
         ) : (
           <p>Informasi model belum tersedia.</p>

@@ -207,11 +207,20 @@ export function ReloadModelDialog({
                 Model berhasil dimuat ulang
               </DialogTitle>
               <DialogDescription className="mt-1 leading-relaxed">
-                {activeModelName} siap digunakan. Tanggal pelatihan terakhir:{" "}
-                <span className="font-semibold text-foreground">
-                  {formatShortIndonesianDate(reloadResult?.trained_until)}
-                </span>
-                .
+                {reloadResult?.trained_until ? (
+                  <>
+                    {activeModelName} siap digunakan. Tanggal pelatihan terakhir:{" "}
+                    <span className="font-semibold text-foreground">
+                      {formatShortIndonesianDate(reloadResult.trained_until)}
+                    </span>
+                    .
+                  </>
+                ) : (
+                  <>
+                    {activeModelName} siap digunakan dengan berkas model dan
+                    dataset yang tersedia di server.
+                  </>
+                )}
               </DialogDescription>
             </DialogHeader>
 
@@ -249,8 +258,13 @@ export function ReloadModelDialog({
                   1. Muat ulang model di server berhasil
                 </p>
                 <p className="mt-0.5 text-muted-foreground">
-                  {activeModelName} aktif dengan pelatihan terakhir{" "}
-                  {formatShortIndonesianDate(reloadResult?.trained_until)}.
+                  {activeModelName} aktif
+                  {reloadResult?.trained_until
+                    ? ` dengan pelatihan terakhir ${formatShortIndonesianDate(
+                        reloadResult.trained_until
+                      )}`
+                    : ""}
+                  .
                 </p>
               </div>
 

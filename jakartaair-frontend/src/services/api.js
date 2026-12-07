@@ -71,6 +71,35 @@ function waitWithSignal(ms, signal) {
   })
 }
 
+function extractErrorMessage(payload, status) {
+  const detail = payload?.detail
+  if (typeof detail === "string" && detail.trim()) {
+    return detail
+  }
+
+  if (Array.isArray(detail) && detail.length > 0) {
+    const messages = detail
+      .map((item) => {
+        if (typeof item === "string") return item
+        if (item && typeof item.msg === "string") {
+          const locParts = Array.isArray(item.loc)
+            ? item.loc.filter((part) => part !== "query" && part !== "body")
+            : []
+          const field = locParts.length > 0 ? locParts.join(".") : null
+          return field ? `${field}: ${item.msg}` : item.msg
+        }
+        return null
+      })
+      .filter(Boolean)
+
+    if (messages.length > 0) {
+      return messages.join("; ")
+    }
+  }
+
+  return `Permintaan gagal dengan status ${status}.`
+}
+
 async function requestJson(path, { method = "GET", signal } = {}) {
   let response
   try {
@@ -92,11 +121,11 @@ async function requestJson(path, { method = "GET", signal } = {}) {
   const payload = await response.json().catch(() => null)
 
   if (!response.ok) {
-    const detail =
-      payload && typeof payload.detail === "string"
-        ? payload.detail
-        : `Permintaan gagal dengan status ${response.status}.`
-    throw new ApiError(detail, { status: response.status, detail })
+    const message = extractErrorMessage(payload, response.status)
+    throw new ApiError(message, {
+      status: response.status,
+      detail: payload?.detail ?? message,
+    })
   }
 
   return payload

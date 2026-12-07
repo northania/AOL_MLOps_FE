@@ -80,6 +80,62 @@ function MonitoringSkeleton() {
   )
 }
 
+function formatThresholdValue(value) {
+  if (value === null || value === undefined || value === "") return "—"
+  const num = Number(value)
+  if (!Number.isFinite(num)) return "—"
+  return String(num).replace(".", ",")
+}
+
+function buildBannerTriggerSummary(data) {
+  const driftShare = data?.drift_share
+  const driftThreshold = data?.thresholds?.drift_share
+  const maeRatio = data?.mae_ratio
+  const maeThreshold = data?.thresholds?.mae_ratio
+
+  const parts = []
+
+  if (
+    driftShare !== null &&
+    driftShare !== undefined &&
+    driftThreshold !== null &&
+    driftThreshold !== undefined
+  ) {
+    const shareNum = Number(driftShare)
+    const thresholdNum = Number(driftThreshold)
+    if (Number.isFinite(shareNum) && Number.isFinite(thresholdNum)) {
+      const sharePct = Math.round(shareNum * 100)
+      const thresholdPct = Math.round(thresholdNum * 100)
+      parts.push(
+        shareNum > thresholdNum
+          ? `Proporsi drift ${sharePct}% melampaui ambang ${thresholdPct}%.`
+          : `Proporsi drift ${sharePct}% belum melampaui ambang ${thresholdPct}%.`
+      )
+    }
+  }
+
+  if (
+    maeRatio !== null &&
+    maeRatio !== undefined &&
+    maeThreshold !== null &&
+    maeThreshold !== undefined
+  ) {
+    const ratioNum = Number(maeRatio)
+    const thresholdNum = Number(maeThreshold)
+    if (Number.isFinite(ratioNum) && Number.isFinite(thresholdNum)) {
+      const ratioText = formatMaeRatio(ratioNum).replace(".", ",")
+      const thresholdText = formatThresholdValue(thresholdNum)
+      parts.push(
+        ratioNum > thresholdNum
+          ? `Rasio MAE ${ratioText}× melampaui ambang ${thresholdText}×.`
+          : `Rasio MAE ${ratioText}× belum melampaui ambang ${thresholdText}×.`
+      )
+    }
+  }
+
+  return parts.join(" ")
+}
+
 function StatusBanner({
   data,
   requestedSimulate,
@@ -88,13 +144,7 @@ function StatusBanner({
 }) {
   const isSimulatedData = Boolean(data?.simulated)
   const retrainNeeded = Boolean(data?.retrain_needed)
-
-  const driftRows = Array.isArray(data?.drift) ? data.drift : []
-  const driftedCount = driftRows.filter((row) => Boolean(row.drifted)).length
-  const driftPercent =
-    data?.drift_share !== null && data?.drift_share !== undefined
-      ? Math.round(Number(data.drift_share) * 100)
-      : 0
+  const triggerSummary = buildBannerTriggerSummary(data)
 
   const bannerStyle = retrainNeeded
     ? "border-[#EAB308]/50 bg-[#FEF3C7] text-[#111827]"
@@ -125,7 +175,7 @@ function StatusBanner({
         <div>
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-sm font-bold sm:text-base">
-              {retrainNeeded ? "Perlu latih ulang" : "Model stabil"}
+              {retrainNeeded ? "Latih ulang disarankan" : "Model stabil"}
             </h2>
             {isSimulatedData ? (
               <Badge className="rounded-md bg-[#111827] px-2 py-0.5 text-[11px] font-bold tracking-wide text-white uppercase">
@@ -134,24 +184,28 @@ function StatusBanner({
             ) : null}
           </div>
 
-          <p
-            className={cn(
-              "mt-0.5 text-xs leading-relaxed",
-              retrainNeeded ? "text-[#422006]" : "text-muted-foreground"
-            )}
-          >
-            {isSimulatedData
-              ? `SIMULASI — Rasio MAE ${formatMaeRatio(
-                  data?.mae_ratio
-                )}× dan ${driftPercent}% polutan (${driftedCount} dari ${
-                  driftRows.length
-                }) mengalami drift. Bukan kondisi nyata.`
-              : retrainNeeded
-              ? `Rasio MAE ${formatMaeRatio(
-                  data?.mae_ratio
-                )}× atau ${driftPercent}% polutan mengalami drift melampaui ambang batas.`
-              : "Rasio MAE dan jumlah polutan yang mengalami drift masih di bawah ambang."}
-          </p>
+          {triggerSummary ? (
+            <p
+              className={cn(
+                "mt-0.5 text-xs leading-relaxed",
+                retrainNeeded ? "text-[#422006]" : "text-muted-foreground"
+              )}
+            >
+              {triggerSummary}
+            </p>
+          ) : null}
+
+          {isSimulatedData ? (
+            <p
+              className={cn(
+                "mt-1 text-xs leading-relaxed font-medium",
+                retrainNeeded ? "text-[#422006]" : "text-foreground"
+              )}
+            >
+              Simulasi hanya memengaruhi pemeriksaan drift; metrik MAE tetap
+              dihitung dari data asli.
+            </p>
+          ) : null}
         </div>
       </div>
 
@@ -341,9 +395,13 @@ export function MonitoringPage() {
       : null
   const thresholdMaeRatio = data?.thresholds?.mae_ratio
 
-  // Hitung lebar visual bar Rasio MAE (skala referensi 0..2.0 agar ambang ~1.3 terlihat jelas)
+  // Hitung lebar visual bar Rasio MAE dan cek apakah rasio MAE melampaui ambangnya sendiri
   const ratioValue = Number(data?.mae_ratio)
   const ratioThresholdNum = Number(thresholdMaeRatio)
+  const isMaeRatioExceeded =
+    Number.isFinite(ratioValue) &&
+    Number.isFinite(ratioThresholdNum) &&
+    ratioValue > ratioThresholdNum
   const barMax = Number.isFinite(ratioThresholdNum)
     ? Math.max(2, ratioThresholdNum * 1.6, Number.isFinite(ratioValue) ? ratioValue * 1.1 : 2)
     : 2
@@ -433,9 +491,7 @@ export function MonitoringPage() {
                 </div>
 
                 <p className="text-xs text-muted-foreground">
-                  {data.simulated
-                    ? `SIMULASI · Data ${data.window_days ?? 30} hari terakhir ×1,8`
-                    : `Pemeriksaan per ${formatShortIndonesianDate(data.checked_at)}`}
+                  Pemeriksaan per {formatShortIndonesianDate(data.checked_at)}
                 </p>
               </CardContent>
             </Card>
@@ -493,7 +549,7 @@ export function MonitoringPage() {
                     <div
                       className={cn(
                         "h-full rounded-full transition-all",
-                        data.retrain_needed ? "bg-[#EAB308]" : "bg-primary"
+                        isMaeRatioExceeded ? "bg-[#EAB308]" : "bg-primary"
                       )}
                       style={{ width: `${ratioFillPercent}%` }}
                     />
@@ -506,9 +562,9 @@ export function MonitoringPage() {
                     ) : null}
                   </div>
                   <p className="text-xs text-muted-foreground">
-                    Ambang latih ulang: &gt;{" "}
+                    Ambang saran latih ulang: &gt;{" "}
                     {thresholdMaeRatio !== null && thresholdMaeRatio !== undefined
-                      ? thresholdMaeRatio
+                      ? `${formatThresholdValue(thresholdMaeRatio)}×`
                       : "—"}
                   </p>
                 </div>
@@ -605,7 +661,7 @@ export function MonitoringPage() {
                   : "—"}{" "}
                 atau rasio MAE melebihi{" "}
                 {thresholdMaeRatio !== null && thresholdMaeRatio !== undefined
-                  ? thresholdMaeRatio
+                  ? `${formatThresholdValue(thresholdMaeRatio)}×`
                   : "—"}
                 .
               </p>

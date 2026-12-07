@@ -62,8 +62,9 @@ export function HealthProvider({ children }) {
   }, [])
 
   const value = useMemo(() => {
+    // build_features di backend memakai lag maksimum 30 hari dari data_from
     const minPredictDate = data?.data_from
-      ? addDaysToIsoDate(data.data_from, 14)
+      ? addDaysToIsoDate(data.data_from, 30)
       : null
 
     return {
